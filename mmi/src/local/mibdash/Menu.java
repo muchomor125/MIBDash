@@ -614,8 +614,16 @@ final class Menu {
         }
         if (view == SET) {
             if (listLevel >= 1) {
-                listLevel = 0;
-                listSel = listSub;
+                if (listLevel == 1 && listSub >= 8) {   // a choice under Extras
+                    listLevel = 3;
+                    listSel = listSub - 8;
+                } else if (listLevel == 3) {
+                    listLevel = 0;
+                    listSel = 3;
+                } else {
+                    listLevel = 0;
+                    listSel = listSub;
+                }
                 return "back: settings list";
             }
             view = MAIN;
@@ -769,27 +777,49 @@ final class Menu {
             return "settings: back from About";
         }
         if (listLevel == 0) {
-            if (listSel >= 4) {
+            if (listSel >= 5) {
                 view = MAIN;
                 return "settings: back to the main screen";
             }
-            if (listSel == 3) {   // 1.0.1: About
-                listSub = 3;
+            if (listSel == 4) {   // 1.0.1: About
+                listSub = 4;
                 listLevel = 2;
                 listSel = 0;
                 return "settings: About opened";
             }
+            if (listSel == 3) {   // 1.0.2: Extras (look, max DPF values)
+                listSub = 3;
+                listLevel = 3;
+                listSel = 0;
+                return "settings: Extras opened";
+            }
             listSub = listSel;
             listLevel = 1;
-            listSel = Settings.get(listSub);
+            listSel = Settings.get(Screen.settingOf(listSub));
             return "settings: choices opened";
         }
-        if (listSel >= Settings.COUNT[listSub]) {
-            listLevel = 0;
-            listSel = listSub;
-            return "settings: back to the top list";
+        if (listLevel == 3) {
+            if (listSel >= Screen.extraCount()) {
+                listLevel = 0;
+                listSel = 3;
+                return "settings: back to the top list";
+            }
+            listSub = 8 + listSel;
+            listLevel = 1;
+            listSel = Settings.get(Screen.settingOf(listSub));
+            return "settings: choices opened";
         }
-        Settings.set(listSub, listSel);
+        if (listSel >= Settings.COUNT[Screen.settingOf(listSub)]) {
+            if (listSub >= 8) {
+                listLevel = 3;
+                listSel = listSub - 8;
+            } else {
+                listLevel = 0;
+                listSel = listSub;
+            }
+            return "settings: back";
+        }
+        Settings.set(Screen.settingOf(listSub), listSel);
         return "settings: chosen";
     }
 
@@ -813,9 +843,9 @@ final class Menu {
             tetrisSel = 0;
         } else if (view == SET && listLevel == 2) {
             listLevel = 0;
-            listSel = 3;
+            listSel = 4;
         } else if (view == SET && listLevel == 1) {
-            listSel = Settings.get(listSub);
+            listSel = Settings.get(Screen.settingOf(listSub));
         }
     }
 
@@ -844,7 +874,7 @@ final class Menu {
         if (v[3] >= 0 && v[3] < 4) {
             gamesSel = v[3];
         }
-        if (v[4] >= 0 && v[4] < 3) {
+        if (v[4] >= 0 && v[4] < 6) {
             listLevel = 0;
             listSel = v[4];
         }
@@ -1044,7 +1074,8 @@ final class Menu {
             if (listLevel == 2) {
                 return null;   // About: nothing to scroll
             }
-            listSel = clamp(listSel + d, listLevel == 0 ? 5 : Settings.COUNT[listSub] + 1);
+            listSel = clamp(listSel + d, listLevel == 0 ? 6 : listLevel == 3 ? Screen.extraCount() + 1
+                    : Settings.COUNT[Screen.settingOf(listSub)] + 1);
         } else if (view == PERF) {
             if (perfLevel == Screen.P_MENU) {
                 perfSel = clamp(perfSel + d, 3);

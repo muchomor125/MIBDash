@@ -319,6 +319,22 @@ final class Screen {
     static final int T_LOSE = 213;
     static final int T_WINS = 214;
     static final int T_BALLSTYLE = 215;    // beta4: ball style row in the game box
+    static final int T_DPMAX = 219;
+    static final int T_LOOK = 220;
+    static final int T_DIAL = 223;     // 3: short dial labels
+    static final int T_EXTRA = 226;
+    static final int T_MMS = 227;      // 2: show, hide
+    static final int T_MMT = 229;
+
+    /* Rows of the Extras list: look, max DPF values (diesel only). */
+    static int extraCount() {
+        return Car.petrol() ? 1 : 2;
+    }
+
+    private static int rowTitle(int row) {
+        return row < 3 ? T_ACCENT + row : row == 3 ? T_EXTRA : row == 8 ? T_LOOK : T_MMT;
+    }
+    static final int T_LOOKS = 221;    // 2: classic tiles, gauges
     static final int T_BALLS = 216;        // 216-218 wheel, turbo, glow
 
     private static final String[][] TEXT = {
@@ -441,6 +457,10 @@ final class Screen {
             "rolka: paletka   ·   przycisk listy: pauza",
             "ŻYCIA", "TY", "WYGRANA!", "PRZEGRANA", "Wygrane",
             "Piłka", "Felga", "Turbo", "Kulka",
+            "Maks. różnica DPF",   // T_DPMAX
+            "Wygląd", "Klasyczne bloki", "Zegary",
+            "SILNIK", "PŁYN", "SKRZYNIA",
+            "Dodatkowe", "Pokaż", "Ukryj", "Maks. wartości DPF",
         },
         {
             "ENGINE", "TETRIS", "SETTINGS",
@@ -561,6 +581,10 @@ final class Screen {
             "roller: paddle   ·   list button: pause",
             "LIVES", "YOU", "YOU WIN!", "YOU LOSE", "Wins",
             "Ball", "Wheel", "Turbo", "Glow",
+            "Max DPF diff.",   // T_DPMAX
+            "Layout", "Classic tiles", "Gauges",
+            "ENGINE", "COOLANT", "GEARBOX",
+            "Extras", "Show", "Hide", "Max DPF values",
         },
     };
 
@@ -787,6 +811,7 @@ final class Screen {
         }
         version += (Car.manual() ? 1 : 0) << 24;   // beta2: car setting changed in GEM
         version += (Car.petrol() ? 1 : 0) << 25;
+        version += (tdi20() ? 1 : 0) << 27;
         version += (Batt.available() ? 1 : 0) << 26;   // beta3: battery page shown (page dots)
         int key = view == TETRIS ? 0 : view == BALL ? arg >> 4 : arg;
         if (view == baseView && key == baseArg && version == baseVersion) {
@@ -1010,12 +1035,16 @@ final class Screen {
         int n = tiles();
         for (int i = 0; i < n; i++) {
             int x = tileX(i, n);
-            panel(x, 54, x + TILE_W, 178, true, false);
             int cx = x + TILE_W / 2;
-            if (i > 0) {
-                centre(t(T_OIL + i), F_LABEL, cx, 64, C_DIM);   // tile 0: label with its value
+            if (gauges()) {
+                dial(cx, i);
+            } else {
+                panel(x, 54, x + TILE_W, 178, true, false);
+                if (i > 0) {
+                    centre(t(T_OIL + i), F_LABEL, cx, 64, C_DIM);   // tile 0: label with its value
+                }
+                centre(t(T_DEGC), F_UNIT, cx, 152, C_DIM);
             }
-            centre(t(T_DEGC), F_UNIT, cx, 152, C_DIM);
         }
         panel(TILE_X0, 182, TILE_X0 + 3 * TILE_W + 2 * TILE_GAP, 232, false, false);
         int[] lab = {T_BOOST, T_RPM, airPair() ? T_IAT_STRIP : T_AIR_STRIP, T_VOLT};   // rc4: one or two air temperatures
@@ -1027,6 +1056,57 @@ final class Screen {
         }
     }
 
+    /* Round dial: 30..150 degC over 270 degrees, gap at the bottom. */
+    private static final int DIAL_Y = 115;
+
+    private void dial(int cx, int i) {
+        disc(cx, DIAL_Y, 66, C_SEP, 255);            // bezel
+        disc(cx, DIAL_Y, 64.5, C_LINE, 255);
+        disc(cx, DIAL_Y, 62.5, C_BLACK_PANEL, 255);  // face
+        arc(cx, 59, 135, 405, 0.8, accent());
+        arc(cx, 57, i == 1 ? 135 + 270 * 80 / 120 : 135 + 270 * 100 / 120, 405, 2.6, accent());
+        for (int k = 0; k <= 24; k++) {
+            double g = Math.toRadians(135 + k * 11.25);
+            boolean major = k % 6 == 0;
+            for (double r = major ? 52 : 55; r <= 58; r += 0.7) {
+                disc(cx + r * Math.cos(g), DIAL_Y + r * Math.sin(g), major ? 1.2 : 0.8, major ? C_TEXT : C_DIM, 255);
+            }
+            if (major) {
+                centre(number(30 + k * 5), F_SMALL, cx + (int) Math.round(43 * Math.cos(g)),
+                        DIAL_Y + (int) Math.round(43 * Math.sin(g)) - 7, C_DIM);
+            }
+        }
+        centre(t(T_DEGC), F_SMALL, cx, DIAL_Y + 20, C_DIM);
+        centre(t(T_DIAL + i), F_SMALL, cx, DIAL_Y + 41, C_TITLE);
+    }
+
+    private void arc(int cx, double r, double from, double to, double w, int[] c) {
+        for (double a = from; a <= to; a += 0.8) {
+            double g = Math.toRadians(a);
+            disc(cx + r * Math.cos(g), DIAL_Y + r * Math.sin(g), w, c, 255);
+        }
+    }
+
+    /* Red needle from the hub to the scale; none without a reading. */
+    private void needle(int cx, int v) {
+        if (v == Integer.MIN_VALUE) {
+            return;
+        }
+        double g = Math.toRadians(135 + 270.0 * (Math.max(30, Math.min(150, v)) - 30) / 120);
+        for (double r = 39; r <= 60; r += 0.7) {
+            disc(cx + r * Math.cos(g), DIAL_Y + r * Math.sin(g), 2.8 - (r - 39) * 0.07, accent(), 255);
+        }
+    }
+
+    private static boolean gauges() {
+        return Settings.get(Settings.LOOK) == 1;
+    }
+
+    /* Settings list row -> setting (row 3 is the look; BALLSTYLE has no row). */
+    static int settingOf(int row) {
+        return row == 8 ? Settings.LOOK : row == 9 ? Settings.MINMAX : row;
+    }
+
     /* Column centres of the engine strip (boost, rpm, speed, voltage). */
     private static final int[] STRIP4 = {222, 340, 458, 576};
 
@@ -1035,10 +1115,15 @@ final class Screen {
         for (int i = 0; i < n; i++) {
             int cx = tileX(i, n) + TILE_W / 2;
             int v = Obd.get(Obd.OIL + i);
-            if (i == 0) {
-                centre(t(T_OIL), F_LABEL, cx, 64, C_DIM);   // rc1: always oil (intake air has its own place)
+            if (gauges()) {
+                needle(cx, v);
+                centre(number(v), F_BIG2, cx, DIAL_Y - 25, C_TEXT);
+            } else {
+                if (i == 0) {
+                    centre(t(T_OIL), F_LABEL, cx, 64, C_DIM);   // rc1: always oil (intake air has its own place)
+                }
+                centre(number(v), F_BIG, cx, 80, C_TEXT);
             }
-            centre(number(v), F_BIG, cx, 80, C_TEXT);
         }
         int b = Obd.get(Obd.BST);
         String boost;
@@ -1167,8 +1252,66 @@ final class Screen {
             centre(t(T_DP), F_SMALL, 250, 186, C_DIM);
             centre(number(dp), F_MID, 250, 200, C_TEXT);
         }
-        centre(number(Obd.get(Obd.EGT1)), F_MID, 400, 200, active ? C_AMBER : C_TEXT);
-        centre(number(Obd.get(Obd.EGT2)), F_MID, 550, 200, active ? C_AMBER : C_TEXT);
+        centre(number(Obd.get(Obd.EGT1)), F_MID, 400, 200, kind == 1 || active ? C_AMBER : C_TEXT);
+        centre(number(Obd.get(Obd.EGT2)), F_MID, 550, 200, kind == 1 || active ? C_AMBER : C_TEXT);
+        // min (green, left) and max (red, right) of this drive
+        if (dp != Integer.MIN_VALUE || fl == Integer.MIN_VALUE) {
+            minMax(250, Trip.DPN, Trip.DPX);
+        }
+        minMax(400, Trip.E1N, Trip.E1X);
+        minMax(550, Trip.E2N, Trip.E2X);
+        for (int i = 0; i < 2 && Settings.get(Settings.MINMAX) == 0; i++) {
+            int x = TILE_X0 + i * (TILE_W + TILE_GAP);
+            int lo = Trip.get(i == 0 ? Trip.SCN : Trip.SSN);
+            int hi = Trip.get(i == 0 ? Trip.SCX : Trip.SSX);
+            if (lo != Trip.NONE) {
+                tagLeft(false, tenths(lo), x + 8, 116, C_GOOD);
+            }
+            if (hi != Trip.NONE) {
+                tagRight(true, tenths(hi), x + TILE_W - 8, 116, C_BAD);
+            }
+        }
+    }
+
+    private void minMax(int cx, int min, int max) {
+        if (Settings.get(Settings.MINMAX) != 0) {
+            return;
+        }
+        int lo = Trip.get(min);
+        int hi = Trip.get(max);
+        if (lo != Trip.NONE) {
+            tagLeft(false, number(lo), cx - 68, 210, C_GOOD);
+        }
+        if (hi != Trip.NONE) {
+            tagRight(true, number(hi), cx + 68, 210, C_BAD);
+        }
+    }
+
+    /* Min / max mark: a small arrow, down-right = min, up-right = max
+     * (drawn here, the unit's font has no arrows). x, y: top left of a 9 x 9 box. */
+    private void arrow(boolean up, int x, int y, int[] c) {
+        int x0 = x;
+        int y0 = up ? y + 6 : y;
+        int x1 = x + 6;
+        int y1 = up ? y : y + 6;
+        for (int k = 0; k <= 12; k++) {
+            disc(x0 + (x1 - x0) * k / 12.0 + 0.5, y0 + (y1 - y0) * k / 12.0 + 0.5, 0.8, c, 255);
+        }
+        int dy = up ? 1 : -1;
+        for (int k = 0; k <= 3; k++) {
+            disc(x1 - k + 0.5, y1 + 0.5, 0.8, c, 255);                // head, horizontal part
+            disc(x1 + 0.5, y1 + dy * k + 0.5, 0.8, c, 255);           // head, vertical part
+        }
+    }
+
+    private void tagLeft(boolean up, String num, int x, int y, int[] c) {
+        arrow(up, x, y + 3, c);
+        left(num, F_SMALL, x + 10, y, c);
+    }
+
+    private void tagRight(boolean up, String num, int x, int y, int[] c) {
+        right(num, F_SMALL, x, y, c);
+        arrow(up, x - width(num, F_SMALL) - 10, y + 3, c);
     }
 
     /* Tenths as "12.3"; "--" when not known. */
@@ -1333,6 +1476,11 @@ final class Screen {
     static final int ST_Y = 134;
     static final int ST_STEP = 22;
 
+    private static boolean tdi20() {
+        return Car.manual() && "20tdi".equals(Car.engine())
+                && Settings.get(Settings.MINMAX) != 0;   // min/max off: the max DPF difference goes to the trip card
+    }
+
     private void statsBase() {
         frame(t(T_STATS), carPos(CAR_STATS), carPages(), hintY == HINT_Y0 ? -1 : T_HINT_STATS);
         for (int i = 0; i < 3; i++) {
@@ -1348,7 +1496,10 @@ final class Screen {
             if (r < 3 || !Car.petrol()) {
                 left(t(T_DIST + r), F_VALUE, TILE_X0 + 14, y + 2, C_DIM);
             }
-            if (r < 3 || !Car.manual()) {
+            // 2.0 TDI manual: max DPF pressure difference in the empty gearbox oil row
+            if (r == 3 && tdi20()) {
+                left(t(T_DPMAX), F_VALUE, 414, y + 2, C_DIM);
+            } else if (r < 3 || !Car.manual()) {
                 left(t(T_DIST + 4 + r), F_VALUE, 414, y + 2, C_DIM);
             }
             if (r < 3) {
@@ -1436,7 +1587,10 @@ final class Screen {
             if (r < 3 || !Car.petrol()) {
                 right(v[r], F_TITLE, 386, y, C_TEXT);
             }
-            if (r < 3 || !Car.manual()) {
+            if (r == 3 && tdi20()) {
+                int dp = Trip.get(Trip.DPX);
+                right(dp == Trip.NONE ? "--" : join(String.valueOf(dp), " mbar"), F_TITLE, x1 - 14, y, C_TEXT);
+            } else if (r < 3 || !Car.manual()) {
                 right(v[4 + r], F_TITLE, x1 - 14, y, C_TEXT);
             }
         }
@@ -2637,23 +2791,47 @@ final class Screen {
         if (level == 0) {
             // 1.0.1: five rows (About added before Back)
             int top = 52;
-            int rh = 30;
-            for (int i = 0; i < 5; i++) {
-                int y = top + i * 34;
+            int rh = 26;
+            for (int i = 0; i < 6; i++) {
+                int y = top + i * 30;
                 panel(LIST_X0, y, LIST_X1, y + rh, false, i == sel);
                 int cy = y + rh / 2;
                 int[] col = i == sel ? C_TEXT : C_ROW;
-                if (i == 4) {
+                if (i == 5) {
                     left(backLabel(), F_TITLE, LIST_X0 + 18, cy - 10, col);
                     continue;
                 }
-                if (i == 3) {
-                    left(t(T_INFO), F_TITLE, LIST_X0 + 18, cy - 10, col);
+                if (i == 4 || i == 3) {
+                    left(t(i == 4 ? T_INFO : T_EXTRA), F_TITLE, LIST_X0 + 18, cy - 10, col);
                     right("›", F_VALUE, LIST_X1 - 16, cy - 8, C_DIM);
                     continue;
                 }
-                left(t(T_ACCENT + i), F_TITLE, LIST_X0 + 18, cy - 10, col);
-                StringBuffer v = new StringBuffer(valueName(i, Settings.get(i)));
+                left(t(rowTitle(i)), F_TITLE, LIST_X0 + 18, cy - 10, col);
+                int s = settingOf(i);
+                StringBuffer v = new StringBuffer(valueName(s, Settings.get(s)));
+                v.append("  ›");
+                right(v.toString(), F_VALUE, LIST_X1 - 16, cy - 8, C_DIM);
+            }
+            return;
+        }
+        if (level == 3) {
+            // 1.0.2: SETTINGS > Extras: look, max DPF values
+            StringBuffer ex = new StringBuffer(t(T_SETTINGS));
+            ex.append("  ›  ").append(t(T_EXTRA));
+            left(ex.toString(), F_SMALL, LIST_X0, 54, C_DIM);
+            int cnt = extraCount() + 1;
+            for (int i = 0; i < cnt; i++) {
+                int y = 70 + i * 32;
+                panel(LIST_X0, y, LIST_X1, y + 28, false, i == sel);
+                int cy = y + 14;
+                int[] col = i == sel ? C_TEXT : C_ROW;
+                if (i == cnt - 1) {
+                    left(backLabel(), F_TITLE, LIST_X0 + 18, cy - 10, col);
+                    continue;
+                }
+                left(t(rowTitle(8 + i)), F_TITLE, LIST_X0 + 18, cy - 10, col);
+                int s = settingOf(8 + i);
+                StringBuffer v = new StringBuffer(valueName(s, Settings.get(s)));
                 v.append("  ›");
                 right(v.toString(), F_VALUE, LIST_X1 - 16, cy - 8, C_DIM);
             }
@@ -2661,7 +2839,11 @@ final class Screen {
         }
         // crumb: SETTINGS > Accent colour
         StringBuffer crumb = new StringBuffer(t(T_SETTINGS));
-        crumb.append("  ›  ").append(t(T_ACCENT + sub));
+        if (sub >= 8) {
+            crumb.append("  ›  ").append(t(T_EXTRA));
+        }
+        crumb.append("  ›  ").append(t(rowTitle(sub)));
+        sub = settingOf(sub);
         left(crumb.toString(), F_SMALL, LIST_X0, 54, C_DIM);
         int n = Settings.COUNT[sub] + 1;
         int top = 70;
@@ -2784,6 +2966,12 @@ final class Screen {
     }
 
     private String valueName(int setting, int v) {
+        if (setting == Settings.MINMAX) {
+            return t(T_MMS + v);
+        }
+        if (setting == Settings.LOOK) {
+            return t(T_LOOKS + v);
+        }
         int id = setting == Settings.ACCENT ? T_COLOURS : setting == Settings.SKIN ? T_SKINS : T_LANGS;
         return t(id + v);
     }

@@ -20,9 +20,11 @@ final class Settings {
     static final int SKIN = 1;
     static final int LANG = 2;
     static final int BALLSTYLE = 3;   // beta4: 0 wheel, 1 turbo, 2 glow
-    static final String[] KEYS = {"accent", "skin", "lang", "ball"};
+    static final int LOOK = 4;        // temperatures: 0 classic tiles, 1 gauges
+    static final int MINMAX = 5;      // DPF page min/max: 0 shown, 1 hidden
+    static final String[] KEYS = {"accent", "skin", "lang", "ball", "look", "mm"};
     /* Number of choices for each setting. */
-    static final int[] COUNT = {5, 3, 2, 3};
+    static final int[] COUNT = {5, 3, 2, 3, 2, 2};
 
     /* RGB of the accent colours: red, blue, green, orange, white. */
     static final int[][] ACCENT_RGB = {
@@ -31,7 +33,7 @@ final class Settings {
 
     private static final Object S = new Object();
     /* Guarded by S. */
-    private static final int[] value = new int[4];
+    private static final int[] value = new int[6];
     private static int version;
     private static boolean dirty;
     private static boolean loaded;

@@ -47,7 +47,18 @@ final class Trip {
     static final int OIL = 7;
     static final int GBX = 8;
     static final int REGEN = 9;
-    static final String[] KEYS = {"id", "dist", "time", "fuel", "vmax", "bst", "rpm", "oil", "gbx", "regen"};
+    /* Max DPF differential pressure, mbar: counted on the MMI, not in TRIP1. */
+    static final int DPX = 10;
+    static final int E1X = 11;   // max temperature before / after the DPF, degC
+    static final int E2X = 12;
+    static final int SCX = 13;   // max soot calculated / measured, tenths of g
+    static final int SSX = 14;
+    static final int DPN = 15;   // from here on minima: same order as the maxima
+    static final int E1N = 16;
+    static final int E2N = 17;
+    static final int SCN = 18;
+    static final int SSN = 19;
+    static final String[] KEYS = {"id", "dist", "time", "fuel", "vmax", "bst", "rpm", "oil", "gbx", "regen", "dpx", "e1x", "e2x", "scx", "ssx", "dpn", "e1n", "e2n", "scn", "ssn"};
 
     private static final Object T = new Object();
     /* Guarded by T. */
@@ -61,7 +72,7 @@ final class Trip {
     /* beta3: earlier trips of this drive (guarded by T). */
     static final long JOIN_MS = 2L * 3600L * 1000L;
     static final long CLOCK_OK_MS = 1577836800000L;   // 2020-01-01: before that the MMI clock is not set
-    static final String[] BKEYS = {"hide", "bdist", "btime", "bfuel", "bvmax", "bbst", "brpm", "boil", "bgbx", "bregen", "seen"};
+    static final String[] BKEYS = {"hide", "bdist", "btime", "bfuel", "bvmax", "bbst", "brpm", "boil", "bgbx", "bregen", "bdpx", "be1x", "be2x", "bscx", "bssx", "bdpn", "be1n", "be2n", "bscn", "bssn", "seen"};
     private static final int[] base = new int[KEYS.length];
     private static int hideId = NONE;
     private static long lastSeen;
@@ -99,7 +110,7 @@ final class Trip {
             if (b == NONE) {
                 return c;
             }
-            return c == NONE || b > c ? b : c;
+            return c == NONE || (which >= DPN ? b < c : b > c) ? b : c;
         }
     }
 
@@ -111,6 +122,9 @@ final class Trip {
                 base[i] = NONE;
             }
             hideId = value[ID] == NONE ? 0 : value[ID];
+            for (int i = DPX; i < value.length; i++) {
+                value[i] = NONE;
+            }
             version++;
             dirty = true;
             savedAt = 0;
@@ -155,7 +169,7 @@ final class Trip {
                 }
                 if (sum(i)) {
                     base[i] = (base[i] == NONE ? 0 : base[i]) + c;
-                } else if (base[i] == NONE || c > base[i]) {
+                } else if (base[i] == NONE || (i >= DPN ? c < base[i] : c > base[i])) {
                     base[i] = c;
                 }
             }
@@ -174,6 +188,39 @@ final class Trip {
         }
         int[] r = {m, Obd.get(Obd.VSL), Obd.get(Obd.VMN)};
         return r;
+    }
+
+    /* New DPF readings (mbar, degC, degC; NONE = not known): min and max. */
+    static void dpfSample(int mbar, int before, int after, int sootC, int sootS) {
+        synchronized (T) {
+            load();
+            if (value[ID] == NONE) {
+                return;
+            }
+            boolean changed = extreme(DPX, DPN, mbar < 0 ? NONE : mbar);
+            changed |= extreme(E1X, E1N, before);
+            changed |= extreme(E2X, E2N, after);
+            changed |= extreme(SCX, SCN, sootC);
+            changed |= extreme(SSX, SSN, sootS);
+            if (changed) {
+                version++;
+                dirty = true;
+            }
+        }
+    }
+
+    /* Caller holds T. */
+    private static boolean extreme(int max, int min, int v) {
+        boolean changed = false;
+        if (v != NONE && (value[max] == NONE || v > value[max])) {
+            value[max] = v;
+            changed = true;
+        }
+        if (v != NONE && (value[min] == NONE || v < value[min])) {
+            value[min] = v;
+            changed = true;
+        }
+        return changed;
     }
 
     static int version() {
@@ -218,6 +265,11 @@ final class Trip {
                     lastSeen = now;   // only while the trip moves on, not while the old one is repeated
                 }
             }
+            if (v[ID] == oldId) {
+                for (int i = DPX; i < v.length; i++) {
+                    v[i] = value[i];   // the module does not send these
+                }
+            }
             boolean changed = false;
             for (int i = 0; i < v.length; i++) {
                 if (value[i] != v[i]) {
@@ -253,7 +305,18 @@ final class Trip {
             savedId = value[ID];
             savedAt = now;
             StringBuffer o = new StringBuffer(line.length() + 160);
-            o.append(line).append('\n').append("base");
+            int cut = line.indexOf(" dpx=");
+            int mark = line.indexOf(" mm=1");
+            if (mark >= 0) {
+                cut = mark;
+            }
+            o.append(cut < 0 ? line : line.substring(0, cut)).append(" mm=1");
+            for (int i = DPX; i < value.length; i++) {
+                if (value[i] != NONE) {
+                    o.append(' ').append(KEYS[i]).append('=').append(value[i]);
+                }
+            }
+            o.append('\n').append("base");
             for (int i = 0; i < BKEYS.length; i++) {
                 int x = i == 0 ? hideId : i == BKEYS.length - 1 ? (int) (lastSeen / 1000L) : base[i];
                 if (x != NONE) {

@@ -312,6 +312,10 @@ final class Obd implements Runnable {
             int n;
             try {
                 n = parse(text, from);
+                // only with the engine running; outside the lock of parse
+                if (get(RPM) >= 400 && (text.indexOf(" dpfdp=") >= 0 || text.indexOf(" egt") >= 0 || text.indexOf(" soot") >= 0)) {
+                    Trip.dpfSample(get(DPFDP), get(EGT1), get(EGT2), get(SOOTC), get(SOOTS));
+                }
             } catch (Throwable t) {
                 log("bad packet", t);
                 continue;
